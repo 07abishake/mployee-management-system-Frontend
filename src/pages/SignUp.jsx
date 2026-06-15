@@ -249,8 +249,6 @@ function SignUp() {
                 >
                   <option value="">Select Role</option>
                   <option value="Admin">Admin — Full system access</option>
-                  <option value="HR">HR — Employees, leaves, attendance</option>
-                  <option value="Manager">Manager — Tasks, attendance, reports</option>
                   <option value="Employee">Employee — Leave requests & profile</option>
                 </select>
               </div>

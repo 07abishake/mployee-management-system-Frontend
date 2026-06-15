@@ -4,7 +4,8 @@ import Sidebar from "../components/Slidebar";
 import { 
   FaEdit, FaTrash, FaPlus, FaSearch, FaUser, 
   FaEnvelope, FaBuilding, FaBriefcase, FaMoneyBill, 
-  FaCalendarAlt, FaTimes, FaUsers, FaFilter 
+  FaCalendarAlt, FaTimes, FaUsers, FaFilter, FaChevronDown,
+  FaCheckCircle, FaUserCircle
 } from "react-icons/fa";
 
 function Employees() {
@@ -13,6 +14,13 @@ function Employees() {
   const [filterDepartment, setFilterDepartment] = useState("all");
   const [showForm, setShowForm] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [showUserDropdown, setShowUserDropdown] = useState(false);
+  const [userSearch, setUserSearch] = useState("");
+  const [fetchingUsers, setFetchingUsers] = useState(false);
+  const [availableUsers, setAvailableUsers] = useState([]);
+
+  const user = JSON.parse(localStorage.getItem("user"));
+  const isAdmin = user?.role === "Admin";
 
   const [formData, setFormData] = useState({
     employeeId: "",
@@ -28,6 +36,7 @@ function Employees() {
 
   useEffect(() => {
     fetchEmployees();
+    fetchAvailableUsers();
   }, []);
 
   const fetchEmployees = async () => {
@@ -42,6 +51,21 @@ function Employees() {
     }
   };
 
+  const fetchAvailableUsers = async () => {
+    setFetchingUsers(true);
+    try {
+      const res = await API.get("/employees/getUserInfo");
+      console.log("Available users data:", res.data);
+      const usersData = res.data.UserInfo || res.data.data || res.data || [];
+      setAvailableUsers(Array.isArray(usersData) ? usersData : []);
+    } catch (err) {
+      console.error("Error fetching users:", err);
+      setAvailableUsers([]);
+    } finally {
+      setFetchingUsers(false);
+    }
+  };
+
   const handleChange = (e) => {
     setFormData({
       ...formData,
@@ -49,8 +73,30 @@ function Employees() {
     });
   };
 
+  const handleUserSelect = (selectedUser) => {
+    setFormData({
+      ...formData,
+      employeeId: selectedUser._id,
+      name: selectedUser.name,
+      email: selectedUser.email,
+    });
+    setShowUserDropdown(false);
+    setUserSearch("");
+  };
+
+  const filteredUsers = availableUsers.filter(userData => 
+    userData.name?.toLowerCase().includes(userSearch.toLowerCase()) ||
+    userData.email?.toLowerCase().includes(userSearch.toLowerCase()) ||
+    userData._id?.toLowerCase().includes(userSearch.toLowerCase())
+  );
+
   const handleSubmit = async (e) => {
     e.preventDefault();
+
+    if (!formData.name || !formData.email) {
+      alert("Please select a user from the dropdown");
+      return;
+    }
 
     try {
       if (editingId) {
@@ -73,6 +119,7 @@ function Employees() {
 
       setEditingId(null);
       setShowForm(false);
+      setUserSearch("");
       fetchEmployees();
     } catch (err) {
       console.log(err);
@@ -120,6 +167,8 @@ function Employees() {
       joiningDate: "",
     });
     setShowForm(false);
+    setShowUserDropdown(false);
+    setUserSearch("");
   };
 
   const getDepartmentColor = (dept) => {
@@ -135,7 +184,8 @@ function Employees() {
 
   const filteredEmployees = employees.filter((employee) => {
     const matchesSearch = employee.name?.toLowerCase().includes(search.toLowerCase()) ||
-                         employee.employeeId?.toLowerCase().includes(search.toLowerCase());
+                         employee.employeeId?.toLowerCase().includes(search.toLowerCase()) ||
+                         employee.email?.toLowerCase().includes(search.toLowerCase());
     const matchesFilter = filterDepartment === "all" || employee.department === filterDepartment;
     return matchesSearch && matchesFilter;
   });
@@ -179,6 +229,8 @@ function Employees() {
                     joiningDate: "",
                   });
                   setShowForm(!showForm);
+                  setShowUserDropdown(false);
+                  setUserSearch("");
                 }}
                 className="flex items-center justify-center gap-2 px-5 py-2.5 bg-blue-600 text-white rounded-xl hover:bg-blue-700 transition-colors shadow-sm"
               >
@@ -216,6 +268,75 @@ function Employees() {
                 </div>
                 <form onSubmit={handleSubmit} className="p-6">
                   <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+                    {/* User Selection Dropdown */}
+                    <div className="md:col-span-2">
+                      <label className="block text-sm font-medium text-gray-700 mb-2">Select User *</label>
+                      <div className="relative">
+                        <FaUserCircle className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-lg z-10" />
+                        <input
+                          type="text"
+                          placeholder="Search user by name, email or ID..."
+                          value={userSearch}
+                          onChange={(e) => {
+                            setUserSearch(e.target.value);
+                            setShowUserDropdown(true);
+                          }}
+                          onFocus={() => setShowUserDropdown(true)}
+                          className="w-full pl-12 pr-10 py-2.5 border border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowUserDropdown(!showUserDropdown)}
+                          className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400"
+                        >
+                          <FaChevronDown className="text-sm" />
+                        </button>
+                        
+                        {/* User Dropdown */}
+                        {showUserDropdown && (
+                          <div className="absolute z-50 w-full mt-1 bg-white border border-gray-200 rounded-xl shadow-lg max-h-80 overflow-y-auto">
+                            {fetchingUsers ? (
+                              <div className="px-4 py-3 text-sm text-gray-500 text-center">
+                                Loading users...
+                              </div>
+                            ) : filteredUsers.length > 0 ? (
+                              filteredUsers.map((userData) => (
+                                <button
+                                  key={userData._id}
+                                  type="button"
+                                  onClick={() => handleUserSelect(userData)}
+                                  className="w-full px-4 py-3 text-left hover:bg-blue-50 transition-colors flex items-start gap-3 border-b border-gray-100 last:border-0"
+                                >
+                                  <FaUserCircle className="text-gray-400 text-xl mt-0.5" />
+                                  <div className="flex-1">
+                                    <p className="text-sm font-medium text-gray-800">{userData.name}</p>
+                                    <p className="text-xs text-gray-500">{userData.email}</p>
+                                    <p className="text-xs text-gray-400">ID: {userData._id}</p>
+                                    {userData.role && (
+                                      <span className={`inline-block mt-1 px-2 py-0.5 text-xs rounded-full ${userData.role === "Admin" ? "bg-purple-100 text-purple-700" : "bg-gray-100 text-gray-700"}`}>
+                                        {userData.role}
+                                      </span>
+                                    )}
+                                  </div>
+                                </button>
+                              ))
+                            ) : (
+                              <div className="px-4 py-3 text-sm text-gray-500 text-center">
+                                No users found
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                      {formData.name && (
+                        <div className="mt-2 text-sm text-green-600 flex items-center gap-1">
+                          <FaCheckCircle className="text-xs" />
+                          Selected: {formData.name} ({formData.email})
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Employee ID - Auto-filled from selection */}
                     <div>
                       <label className="block text-sm font-medium text-gray-700 mb-2">Employee ID *</label>
                       <div className="relative">
@@ -223,14 +344,17 @@ function Employees() {
                         <input
                           type="text"
                           name="employeeId"
-                          placeholder="EMP001"
+                          placeholder="Auto-filled from user ID"
                           value={formData.employeeId}
                           onChange={handleChange}
-                          className="w-full pl-10 pr-4 py-2.5 border border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none"
+                          readOnly
+                          className="w-full pl-10 pr-4 py-2.5 border border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none bg-gray-50"
                           required
                         />
                       </div>
                     </div>
+
+                    {/* Name - Auto-filled from selection */}
                     <div>
                       <label className="block text-sm font-medium text-gray-700 mb-2">Full Name *</label>
                       <div className="relative">
@@ -238,14 +362,17 @@ function Employees() {
                         <input
                           type="text"
                           name="name"
-                          placeholder="John Doe"
+                          placeholder="Auto-filled from user"
                           value={formData.name}
                           onChange={handleChange}
-                          className="w-full pl-10 pr-4 py-2.5 border border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none"
+                          readOnly
+                          className="w-full pl-10 pr-4 py-2.5 border border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none bg-gray-50"
                           required
                         />
                       </div>
                     </div>
+
+                    {/* Email - Auto-filled from selection */}
                     <div>
                       <label className="block text-sm font-medium text-gray-700 mb-2">Email Address *</label>
                       <div className="relative">
@@ -253,14 +380,16 @@ function Employees() {
                         <input
                           type="email"
                           name="email"
-                          placeholder="john@company.com"
+                          placeholder="Auto-filled from user"
                           value={formData.email}
                           onChange={handleChange}
-                          className="w-full pl-10 pr-4 py-2.5 border border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none"
+                          readOnly
+                          className="w-full pl-10 pr-4 py-2.5 border border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none bg-gray-50"
                           required
                         />
                       </div>
                     </div>
+
                     <div>
                       <label className="block text-sm font-medium text-gray-700 mb-2">Department *</label>
                       <div className="relative">
@@ -281,6 +410,7 @@ function Employees() {
                         </select>
                       </div>
                     </div>
+
                     <div>
                       <label className="block text-sm font-medium text-gray-700 mb-2">Designation *</label>
                       <div className="relative">
@@ -296,6 +426,7 @@ function Employees() {
                         />
                       </div>
                     </div>
+
                     <div>
                       <label className="block text-sm font-medium text-gray-700 mb-2">Salary (₹) *</label>
                       <div className="relative">
@@ -311,6 +442,7 @@ function Employees() {
                         />
                       </div>
                     </div>
+
                     <div>
                       <label className="block text-sm font-medium text-gray-700 mb-2">Joining Date *</label>
                       <div className="relative">
@@ -325,6 +457,7 @@ function Employees() {
                         />
                       </div>
                     </div>
+
                     <div className="flex items-end">
                       <button
                         type="submit"
@@ -341,16 +474,17 @@ function Employees() {
             {/* Search and Filter */}
             <div className="flex flex-col sm:flex-row gap-3 mb-5">
               <div className="relative flex-1">
+                <FaSearch className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm" />
                 <input
                   type="text"
-                  placeholder="Search by Name or Employee ID..."
+                  placeholder="Search by Name, Email or Employee ID..."
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                   className="w-full pl-11 pr-4 py-3 border border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none bg-white"
                 />
               </div>
               <div className="relative sm:w-56">
-             
+                <FaFilter className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm" />
                 <select
                   value={filterDepartment}
                   onChange={(e) => setFilterDepartment(e.target.value)}

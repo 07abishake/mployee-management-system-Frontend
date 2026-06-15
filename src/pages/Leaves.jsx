@@ -20,9 +20,24 @@ function Leaves() {
   const [filterStatus, setFilterStatus] = useState("all");
   const [showForm, setShowForm] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+
+  // Get user from localStorage
+  const user = React.useMemo(() => {
+    try {
+      const userData = localStorage.getItem("user");
+      return userData ? JSON.parse(userData) : null;
+    } catch (err) {
+      console.error("Error parsing user data:", err);
+      return null;
+    }
+  }, []);
+
+  const isAdmin = user?.role === "Admin";
+  const isEmployee = user?.role === "Employee";
 
   const [formData, setFormData] = useState({
-    employeeId: "",
+    employeeId: user?.id || user?.name || "",
     leaveType: "",
     startDate: "",
     endDate: "",
@@ -30,16 +45,42 @@ function Leaves() {
   });
 
   useEffect(() => {
-    fetchLeaves();
-  }, []);
+    if (user) {
+      fetchLeaves();
+    } else {
+      setError("Please login to view leaves");
+    }
+  }, [user]);
 
   const fetchLeaves = async () => {
     setLoading(true);
+    setError("");
     try {
+      console.log("Fetching leaves with token...");
       const res = await API.get("/leave");
-      setLeaves(res.data.data);
+      console.log("API Response:", res.data);
+      
+      // Handle different response structures
+      const leavesData = res.data.data || res.data.leaves || res.data || [];
+      setLeaves(Array.isArray(leavesData) ? leavesData : []);
     } catch (err) {
-      console.log(err);
+      console.error("Error fetching leaves:", err);
+      console.error("Error response:", err.response);
+      console.error("Error message:", err.message);
+      
+      let errorMessage = "Failed to fetch leaves";
+      if (err.response?.status === 401) {
+        errorMessage = "Unauthorized. Please login again.";
+        // Optionally redirect to login
+        // window.location.href = "/login";
+      } else if (err.response?.status === 400) {
+        errorMessage = err.response?.data?.message || "Bad request. Please check your data.";
+      } else if (err.response?.status === 500) {
+        errorMessage = "Server error. Please try again later.";
+      }
+      
+      setError(errorMessage);
+      setLeaves([]);
     } finally {
       setLoading(false);
     }
@@ -54,17 +95,37 @@ function Leaves() {
 
   const submitLeave = async (e) => {
     e.preventDefault();
+    setError("");
+
+    // Validate dates
+    if (!formData.startDate || !formData.endDate) {
+      setError("Please select both start and end dates");
+      return;
+    }
+
+    if (new Date(formData.startDate) > new Date(formData.endDate)) {
+      setError("End date must be after start date");
+      return;
+    }
 
     try {
-      await API.post("/leave", {
-        ...formData,
+      const leaveData = {
+        employeeId: isAdmin ? formData.employeeId : (user?.id || user?.name),
+        leaveType: formData.leaveType,
+        startDate: formData.startDate,
+        endDate: formData.endDate,
+        reason: formData.reason,
         status: "Pending",
-      });
+      };
+
+      console.log("Submitting leave data:", leaveData);
+      const response = await API.post("/leave", leaveData);
+      console.log("Submit response:", response.data);
 
       alert("Leave Applied Successfully");
 
       setFormData({
-        employeeId: "",
+        employeeId: user?.id || user?.name || "",
         leaveType: "",
         startDate: "",
         endDate: "",
@@ -73,8 +134,12 @@ function Leaves() {
       setShowForm(false);
       fetchLeaves();
     } catch (err) {
-      console.log(err);
-      alert("Failed");
+      console.error("Error submitting leave:", err);
+      console.error("Error response:", err.response);
+      
+      const errorMsg = err.response?.data?.message || err.message || "Failed to apply for leave";
+      setError(errorMsg);
+      alert(`Failed to apply for leave: ${errorMsg}`);
     }
   };
 
@@ -82,20 +147,26 @@ function Leaves() {
     try {
       await API.put(`/leave/${id}`, { status });
       fetchLeaves();
+      alert(`Leave ${status} successfully`);
     } catch (err) {
-      console.log(err);
+      console.error("Error updating status:", err);
+      setError(err.response?.data?.message || "Failed to update status");
+      alert("Failed to update status");
     }
   };
 
   const deleteLeave = async (id) => {
-    const confirmDelete = window.confirm("Delete Leave Request?");
+    const confirmDelete = window.confirm("Delete Leave Request? This action cannot be undone.");
     if (!confirmDelete) return;
 
     try {
       await API.delete(`/leave/${id}`);
       fetchLeaves();
+      alert("Leave request deleted successfully");
     } catch (err) {
-      console.log(err);
+      console.error("Error deleting leave:", err);
+      setError(err.response?.data?.message || "Failed to delete leave");
+      alert("Failed to delete leave");
     }
   };
 
@@ -105,18 +176,39 @@ function Leaves() {
     return "bg-yellow-500";
   };
 
-  const filteredLeaves = leaves.filter((leave) => {
-    const matchesSearch = leave.employeeId.toLowerCase().includes(search.toLowerCase());
+  const roleFilteredLeaves = isAdmin
+    ? leaves
+    : leaves.filter((leave) => {
+        const employeeId = leave.employeeId?.toLowerCase() || "";
+        const userId = (user?.id || user?.name || "").toLowerCase();
+        return employeeId === userId;
+      });
+
+  const filteredLeaves = roleFilteredLeaves.filter((leave) => {
+    const matchesSearch = leave.employeeId?.toLowerCase().includes(search.toLowerCase());
     const matchesFilter = filterStatus === "all" || leave.status === filterStatus;
     return matchesSearch && matchesFilter;
   });
 
   const stats = {
-    total: leaves.length,
-    pending: leaves.filter(l => l.status === "Pending").length,
-    approved: leaves.filter(l => l.status === "Approved").length,
-    rejected: leaves.filter(l => l.status === "Rejected").length,
+    total: roleFilteredLeaves.length,
+    pending: roleFilteredLeaves.filter(l => l.status === "Pending").length,
+    approved: roleFilteredLeaves.filter(l => l.status === "Approved").length,
+    rejected: roleFilteredLeaves.filter(l => l.status === "Rejected").length,
   };
+
+  if (!user) {
+    return (
+      <div className="flex min-h-screen bg-gray-50">
+        <Sidebar />
+        <div className="flex-1 flex items-center justify-center">
+          <div className="text-center p-8">
+            <p className="text-red-600">Please login to view leaves</p>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="flex min-h-screen bg-gray-50">
@@ -124,7 +216,6 @@ function Leaves() {
       <div className="flex-1 overflow-x-hidden">
         <div className="p-5 md:p-6 lg:p-8">
           <div className="max-w-7xl mx-auto">
-
             {/* Header Section */}
             <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 mb-6">
               <div>
@@ -137,13 +228,30 @@ function Leaves() {
                 <p className="text-gray-500 text-sm mt-1">Manage and track employee leave requests</p>
               </div>
               <button
-                onClick={() => setShowForm(!showForm)}
+                onClick={() => {
+                  setShowForm(!showForm);
+                  setError("");
+                }}
                 className="flex items-center justify-center gap-2 px-5 py-2.5 bg-indigo-600 text-white rounded-xl hover:bg-indigo-700 transition-colors shadow-sm"
               >
                 <FaPlus className="text-sm" />
                 <span>{showForm ? "Cancel" : "Apply Leave"}</span>
               </button>
             </div>
+
+            {/* Error Message */}
+            {error && (
+              <div className="mb-6 p-4 bg-red-50 border border-red-200 rounded-xl text-red-600">
+                <p className="font-medium">Error:</p>
+                <p className="text-sm">{error}</p>
+                <button 
+                  onClick={fetchLeaves}
+                  className="mt-2 text-sm text-red-700 underline"
+                >
+                  Try Again
+                </button>
+              </div>
+            )}
 
             {/* Stats Cards */}
             <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
@@ -180,10 +288,10 @@ function Leaves() {
                         <input
                           type="text"
                           name="employeeId"
-                          placeholder="Enter Employee ID"
-                          value={formData.employeeId}
+                          value={isAdmin ? formData.employeeId : (user?.id || user?.name || "")}
                           onChange={handleChange}
-                          className="w-full pl-10 pr-4 py-2.5 border border-gray-200 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none"
+                          readOnly={!isAdmin}
+                          className="w-full pl-10 pr-4 py-2.5 border border-gray-200 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none bg-gray-50"
                           required
                         />
                       </div>
@@ -263,7 +371,7 @@ function Leaves() {
             {/* Search and Filter */}
             <div className="flex flex-col sm:flex-row gap-3 mb-5">
               <div className="relative flex-1">
-                
+                <FaSearch className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm" />
                 <input
                   type="text"
                   placeholder="Search by Employee ID..."
@@ -273,6 +381,7 @@ function Leaves() {
                 />
               </div>
               <div className="relative sm:w-56">
+                <FaFilter className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm" />
                 <select
                   value={filterStatus}
                   onChange={(e) => setFilterStatus(e.target.value)}
@@ -309,7 +418,9 @@ function Leaves() {
                         <th className="px-5 py-4 text-left text-sm font-semibold text-gray-700">End Date</th>
                         <th className="px-5 py-4 text-left text-sm font-semibold text-gray-700 hidden md:table-cell">Reason</th>
                         <th className="px-5 py-4 text-left text-sm font-semibold text-gray-700">Status</th>
-                        <th className="px-5 py-4 text-center text-sm font-semibold text-gray-700">Actions</th>
+                        {isAdmin && (
+                          <th className="px-5 py-4 text-center text-sm font-semibold text-gray-700">Actions</th>
+                        )}
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-gray-100">
@@ -342,31 +453,33 @@ function Leaves() {
                               {leave.status}
                             </span>
                           </td>
-                          <td className="px-5 py-4 text-center">
-                            <div className="flex items-center justify-center gap-2">
-                              <button
-                                onClick={() => updateStatus(leave._id, "Approved")}
-                                className="p-2 rounded-lg bg-green-50 text-green-600 hover:bg-green-100 transition-colors"
-                                title="Approve"
-                              >
-                                <FaCheck className="text-sm" />
-                              </button>
-                              <button
-                                onClick={() => updateStatus(leave._id, "Rejected")}
-                                className="p-2 rounded-lg bg-red-50 text-red-600 hover:bg-red-100 transition-colors"
-                                title="Reject"
-                              >
-                                <FaTimes className="text-sm" />
-                              </button>
-                              <button
-                                onClick={() => deleteLeave(leave._id)}
-                                className="p-2 rounded-lg bg-gray-50 text-gray-600 hover:bg-gray-100 transition-colors"
-                                title="Delete"
-                              >
-                                <FaTrash className="text-sm" />
-                              </button>
-                            </div>
-                          </td>
+                          {isAdmin && (
+                            <td className="px-5 py-4 text-center">
+                              <div className="flex items-center justify-center gap-2">
+                                <button
+                                  onClick={() => updateStatus(leave._id, "Approved")}
+                                  className="p-2 rounded-lg bg-green-50 text-green-600 hover:bg-green-100 transition-colors"
+                                  title="Approve"
+                                >
+                                  <FaCheck className="text-sm" />
+                                </button>
+                                <button
+                                  onClick={() => updateStatus(leave._id, "Rejected")}
+                                  className="p-2 rounded-lg bg-red-50 text-red-600 hover:bg-red-100 transition-colors"
+                                  title="Reject"
+                                >
+                                  <FaTimes className="text-sm" />
+                                </button>
+                                <button
+                                  onClick={() => deleteLeave(leave._id)}
+                                  className="p-2 rounded-lg bg-gray-50 text-gray-600 hover:bg-gray-100 transition-colors"
+                                  title="Delete"
+                                >
+                                  <FaTrash className="text-sm" />
+                                </button>
+                              </div>
+                            </td>
+                          )}
                         </tr>
                       ))}
                     </tbody>

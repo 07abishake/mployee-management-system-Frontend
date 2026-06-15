@@ -35,14 +35,18 @@ import {
   FaBell,
   FaUserCircle,
 } from "react-icons/fa";
+import API from "../services/api";
 
 function AdminDashboard() {
   const [stats, setStats] = useState({
-    employees: 120,
-    attendance: 95,
-    leaves: 18,
-    tasks: 230,
+    employees: 0,
+    attendance: 0,
+    leaves: 0,
+    tasks: 0,
   });
+
+  const user = JSON.parse(localStorage.getItem("user"));
+  const isAdmin = user?.role === "Admin";
 
   const [selectedPeriod, setSelectedPeriod] = useState("monthly");
 
@@ -71,11 +75,11 @@ function AdminDashboard() {
   ];
 
   const recentActivities = [
-    { id: 1, user: "John Doe", action: "Completed task: Client Meeting", time: "2 minutes ago", icon: FaCheckCircle, color: "text-green-500", bg: "bg-green-50" },
-    { id: 2, user: "Jane Smith", action: "Submitted leave request (Annual Leave)", time: "15 minutes ago", icon: FaClipboardList, color: "text-blue-500", bg: "bg-blue-50" },
-    { id: 3, user: "Mike Johnson", action: "Marked attendance - Present", time: "1 hour ago", icon: FaCalendarCheck, color: "text-purple-500", bg: "bg-purple-50" },
-    { id: 4, user: "Sarah Williams", action: "New employee joined: Marketing Team", time: "2 hours ago", icon: FaUserPlus, color: "text-orange-500", bg: "bg-orange-50" },
-    { id: 5, user: "David Brown", action: "Submitted weekly report", time: "3 hours ago", icon: FaTasks, color: "text-indigo-500", bg: "bg-indigo-50" },
+    { id: 1, user: "", action: "Completed task: Client Meeting", time: "2 minutes ago", icon: FaCheckCircle, color: "text-green-500", bg: "bg-green-50" },
+    { id: 2, user: "", action: "Submitted leave request (Annual Leave)", time: "15 minutes ago", icon: FaClipboardList, color: "text-blue-500", bg: "bg-blue-50" },
+    { id: 3, user: "", action: "Marked attendance - Present", time: "1 hour ago", icon: FaCalendarCheck, color: "text-purple-500", bg: "bg-purple-50" },
+    { id: 4, user: "", action: "New employee joined: Marketing Team", time: "2 hours ago", icon: FaUserPlus, color: "text-orange-500", bg: "bg-orange-50" },
+    { id: 5, user: "", action: "Submitted weekly report", time: "3 hours ago", icon: FaTasks, color: "text-indigo-500", bg: "bg-indigo-50" },
   ];
 
   const departmentProgress = [
@@ -85,6 +89,50 @@ function AdminDashboard() {
     { name: "Marketing", progress: 88, color: "#EF4444" },
     { name: "Sales", progress: 95, color: "#8B5CF6" },
   ];
+
+  useEffect(() => {
+    fetchDashboardData();
+  }, []);
+
+  const fetchDashboardData = async () => {
+    try {
+      const [employeesRes, leaveRes, taskRes, attendanceRes] = await Promise.all([
+        API.get("/employees"),
+        API.get("/leave"),
+        API.get("/tasks"),
+        API.get("/attendence"),
+      ]);
+
+      const employees = employeesRes.data.data || [];
+      const leaves = leaveRes.data.data || [];
+      const tasks = taskRes.data.task || [];
+      const attendance = attendanceRes.data.data || attendanceRes.data.message || [];
+
+      if (isAdmin) {
+        setStats({
+          employees: employees.length,
+          attendance: attendance.length,
+          leaves: leaves.filter((l) => l.status === "Pending").length,
+          tasks: tasks.length,
+        });
+      } else {
+        setStats({
+          employees: 0,
+          attendance: attendance.filter(
+            (a) => a.employeeId === user.id || a.employeeId === user.name
+          ).length,
+          leaves: leaves.filter(
+            (l) => l.employeeId === user.id || l.employeeId === user.name
+          ).length,
+          tasks: tasks.filter(
+            (t) => t.assignedTo === user.name || t.assignedTo === user.id
+          ).length,
+        });
+      }
+    } catch (err) {
+      console.log(err);
+    }
+  };
 
   return (
     <div className="flex flex-col lg:flex-row bg-gray-50 dark:bg-gray-900 min-h-screen">
@@ -102,7 +150,7 @@ function AdminDashboard() {
                   animate={{ opacity: 1, x: 0 }}
                   className="text-2xl sm:text-3xl lg:text-4xl font-bold text-gray-800 dark:text-white"
                 >
-                  Welcome back, Admin!
+                  Welcome back, {user?.name}!
                 </motion.h1>
                 <motion.p
                   initial={{ opacity: 0, x: -20 }}
@@ -152,19 +200,21 @@ function AdminDashboard() {
 
           {/* Stats Grid - Responsive */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6 mb-6 sm:mb-8">
-            <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-sm p-4 sm:p-6 hover:shadow-md transition-shadow">
-              <div className="flex items-center justify-between mb-3">
-                <div className="p-2 sm:p-3 bg-blue-100 rounded-xl">
-                  <FaUsers className="text-blue-600 text-lg sm:text-xl" />
+            {isAdmin && (
+              <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-sm p-4 sm:p-6 hover:shadow-md transition-shadow">
+                <div className="flex items-center justify-between mb-3">
+                  <div className="p-2 sm:p-3 bg-blue-100 rounded-xl">
+                    <FaUsers className="text-blue-600 text-lg sm:text-xl" />
+                  </div>
+                  <span className="flex items-center gap-1 text-green-600 text-xs sm:text-sm font-medium">
+                    <FaArrowUp className="text-xs" /> +12%
+                  </span>
                 </div>
-                <span className="flex items-center gap-1 text-green-600 text-xs sm:text-sm font-medium">
-                  <FaArrowUp className="text-xs" /> +12%
-                </span>
+                <h3 className="text-gray-500 text-xs sm:text-sm mb-1">Total Employees</h3>
+                <p className="text-2xl sm:text-3xl font-bold text-gray-800">{stats.employees}</p>
+                <p className="text-gray-400 text-xs mt-2">vs last month</p>
               </div>
-              <h3 className="text-gray-500 text-xs sm:text-sm mb-1">Total Employees</h3>
-              <p className="text-2xl sm:text-3xl font-bold text-gray-800">{stats.employees}</p>
-              <p className="text-gray-400 text-xs mt-2">vs last month</p>
-            </div>
+            )}
 
             <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-sm p-4 sm:p-6 hover:shadow-md transition-shadow">
               <div className="flex items-center justify-between mb-3">
@@ -194,137 +244,154 @@ function AdminDashboard() {
               <p className="text-gray-400 text-xs mt-2">vs last month</p>
             </div>
 
-            <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-sm p-4 sm:p-6 hover:shadow-md transition-shadow">
-              <div className="flex items-center justify-between mb-3">
-                <div className="p-2 sm:p-3 bg-purple-100 rounded-xl">
-                  <FaTasks className="text-purple-600 text-lg sm:text-xl" />
+            {/* Employee Specific Task Card */}
+            {!isAdmin && (
+              <div className="bg-white rounded-2xl shadow-sm p-6">
+                <div className="flex items-center justify-between">
+                  <FaTasks className="text-purple-600 text-2xl" />
                 </div>
-                <span className="flex items-center gap-1 text-green-600 text-xs sm:text-sm font-medium">
-                  <FaArrowUp className="text-xs" /> +18%
-                </span>
+                <h3 className="text-gray-500 text-sm mt-3">My Tasks</h3>
+                <p className="text-3xl font-bold">{stats.tasks}</p>
               </div>
-              <h3 className="text-gray-500 text-xs sm:text-sm mb-1">Active Tasks</h3>
-              <p className="text-2xl sm:text-3xl font-bold text-gray-800">{stats.tasks}</p>
-              <p className="text-gray-400 text-xs mt-2">vs last month</p>
-            </div>
-          </div>
+            )}
 
-          {/* Charts Section - Responsive Grid */}
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-6 mb-6 sm:mb-8">
-            {/* Department Distribution */}
-            <motion.div
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: 0.2 }}
-              className="bg-white dark:bg-gray-800 rounded-2xl shadow-sm p-4 sm:p-6"
-            >
-              <div className="flex items-center justify-between mb-4">
-                <h3 className="text-lg sm:text-xl font-bold text-gray-800 dark:text-white">Department Distribution</h3>
-                <FaBuilding className="text-gray-400" />
-              </div>
-              <ResponsiveContainer width="100%" height={280}>
-                <PieChart>
-                  <Pie
-                    data={employeeData}
-                    dataKey="count"
-                    nameKey="department"
-                    cx="50%"
-                    cy="50%"
-                    outerRadius={80}
-                    label={({ name, percent }) => `${name} ${(percent * 100).toFixed(0)}%`}
-                    labelLine={false}
-                  >
-                    {employeeData.map((entry, index) => (
-                      <Cell key={`cell-${index}`} fill={entry.color} />
-                    ))}
-                  </Pie>
-                  <Tooltip />
-                </PieChart>
-              </ResponsiveContainer>
-            </motion.div>
-
-            {/* Task Overview */}
-            <motion.div
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: 0.3 }}
-              className="bg-white dark:bg-gray-800 rounded-2xl shadow-sm p-4 sm:p-6"
-            >
-              <div className="flex items-center justify-between mb-4">
-                <h3 className="text-lg sm:text-xl font-bold text-gray-800 dark:text-white">Task Overview</h3>
-                <FaTasks className="text-gray-400" />
-              </div>
-              <ResponsiveContainer width="100%" height={280}>
-                <BarChart data={taskData} layout="vertical" margin={{ left: 20 }}>
-                  <CartesianGrid strokeDasharray="3 3" horizontal={false} />
-                  <XAxis type="number" />
-                  <YAxis type="category" dataKey="status" width={80} />
-                  <Tooltip />
-                  <Bar dataKey="value" radius={[0, 10, 10, 0]}>
-                    {taskData.map((entry, index) => (
-                      <Cell key={`cell-${index}`} fill={entry.color} />
-                    ))}
-                  </Bar>
-                </BarChart>
-              </ResponsiveContainer>
-            </motion.div>
-          </div>
-
-          {/* Additional Charts */}
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-6 mb-6 sm:mb-8">
-            {/* Attendance Trend */}
-            <motion.div
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: 0.4 }}
-              className="bg-white dark:bg-gray-800 rounded-2xl shadow-sm p-4 sm:p-6"
-            >
-              <div className="flex items-center justify-between mb-4">
-                <h3 className="text-lg sm:text-xl font-bold text-gray-800 dark:text-white">Attendance Trend</h3>
-                <FaChartLine className="text-gray-400" />
-              </div>
-              <ResponsiveContainer width="100%" height={280}>
-                <AreaChart data={attendanceTrend}>
-                  <CartesianGrid strokeDasharray="3 3" />
-                  <XAxis dataKey="month" />
-                  <YAxis domain={[80, 100]} />
-                  <Tooltip />
-                  <Area type="monotone" dataKey="attendance" stroke="#10B981" fill="#10B981" fillOpacity={0.2} />
-                  <Line type="monotone" dataKey="target" stroke="#F59E0B" strokeDasharray="5 5" />
-                  <Legend />
-                </AreaChart>
-              </ResponsiveContainer>
-            </motion.div>
-
-            {/* Department Performance */}
-            <motion.div
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: 0.5 }}
-              className="bg-white dark:bg-gray-800 rounded-2xl shadow-sm p-4 sm:p-6"
-            >
-              <div className="flex items-center justify-between mb-4">
-                <h3 className="text-lg sm:text-xl font-bold text-gray-800 dark:text-white">Department Performance</h3>
-                <FaChartLine className="text-gray-400" />
-              </div>
-              <div className="space-y-4">
-                {departmentProgress.map((dept, idx) => (
-                  <div key={idx}>
-                    <div className="flex justify-between text-sm mb-1">
-                      <span className="font-medium text-gray-700">{dept.name}</span>
-                      <span className="text-gray-500">{dept.progress}%</span>
-                    </div>
-                    <div className="w-full bg-gray-200 rounded-full h-2">
-                      <div
-                        className="h-2 rounded-full transition-all duration-500"
-                        style={{ width: `${dept.progress}%`, backgroundColor: dept.color }}
-                      ></div>
-                    </div>
+            {isAdmin && (
+              <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-sm p-4 sm:p-6 hover:shadow-md transition-shadow">
+                <div className="flex items-center justify-between mb-3">
+                  <div className="p-2 sm:p-3 bg-purple-100 rounded-xl">
+                    <FaTasks className="text-purple-600 text-lg sm:text-xl" />
                   </div>
-                ))}
+                  <span className="flex items-center gap-1 text-green-600 text-xs sm:text-sm font-medium">
+                    <FaArrowUp className="text-xs" /> +18%
+                  </span>
+                </div>
+                <h3 className="text-gray-500 text-xs sm:text-sm mb-1">Active Tasks</h3>
+                <p className="text-2xl sm:text-3xl font-bold text-gray-800">{stats.tasks}</p>
+                <p className="text-gray-400 text-xs mt-2">vs last month</p>
               </div>
-            </motion.div>
+            )}
           </div>
+
+          {/* Charts Section - Only for Admin */}
+          {isAdmin && (
+            <>
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-6 mb-6 sm:mb-8">
+                {/* Department Distribution */}
+                <motion.div
+                  initial={{ opacity: 0, y: 20 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ delay: 0.2 }}
+                  className="bg-white dark:bg-gray-800 rounded-2xl shadow-sm p-4 sm:p-6"
+                >
+                  <div className="flex items-center justify-between mb-4">
+                    <h3 className="text-lg sm:text-xl font-bold text-gray-800 dark:text-white">Department Distribution</h3>
+                    <FaBuilding className="text-gray-400" />
+                  </div>
+                  <ResponsiveContainer width="100%" height={280}>
+                    <PieChart>
+                      <Pie
+                        data={employeeData}
+                        dataKey="count"
+                        nameKey="department"
+                        cx="50%"
+                        cy="50%"
+                        outerRadius={80}
+                        label={({ name, percent }) => `${name} ${(percent * 100).toFixed(0)}%`}
+                        labelLine={false}
+                      >
+                        {employeeData.map((entry, index) => (
+                          <Cell key={`cell-${index}`} fill={entry.color} />
+                        ))}
+                      </Pie>
+                      <Tooltip />
+                    </PieChart>
+                  </ResponsiveContainer>
+                </motion.div>
+
+                {/* Task Overview */}
+                <motion.div
+                  initial={{ opacity: 0, y: 20 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ delay: 0.3 }}
+                  className="bg-white dark:bg-gray-800 rounded-2xl shadow-sm p-4 sm:p-6"
+                >
+                  <div className="flex items-center justify-between mb-4">
+                    <h3 className="text-lg sm:text-xl font-bold text-gray-800 dark:text-white">Task Overview</h3>
+                    <FaTasks className="text-gray-400" />
+                  </div>
+                  <ResponsiveContainer width="100%" height={280}>
+                    <BarChart data={taskData} layout="vertical" margin={{ left: 20 }}>
+                      <CartesianGrid strokeDasharray="3 3" horizontal={false} />
+                      <XAxis type="number" />
+                      <YAxis type="category" dataKey="status" width={80} />
+                      <Tooltip />
+                      <Bar dataKey="value" radius={[0, 10, 10, 0]}>
+                        {taskData.map((entry, index) => (
+                          <Cell key={`cell-${index}`} fill={entry.color} />
+                        ))}
+                      </Bar>
+                    </BarChart>
+                  </ResponsiveContainer>
+                </motion.div>
+              </div>
+
+              {/* Additional Charts */}
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-6 mb-6 sm:mb-8">
+                {/* Attendance Trend */}
+                <motion.div
+                  initial={{ opacity: 0, y: 20 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ delay: 0.4 }}
+                  className="bg-white dark:bg-gray-800 rounded-2xl shadow-sm p-4 sm:p-6"
+                >
+                  <div className="flex items-center justify-between mb-4">
+                    <h3 className="text-lg sm:text-xl font-bold text-gray-800 dark:text-white">Attendance Trend</h3>
+                    <FaChartLine className="text-gray-400" />
+                  </div>
+                  <ResponsiveContainer width="100%" height={280}>
+                    <AreaChart data={attendanceTrend}>
+                      <CartesianGrid strokeDasharray="3 3" />
+                      <XAxis dataKey="month" />
+                      <YAxis domain={[80, 100]} />
+                      <Tooltip />
+                      <Area type="monotone" dataKey="attendance" stroke="#10B981" fill="#10B981" fillOpacity={0.2} />
+                      <Line type="monotone" dataKey="target" stroke="#F59E0B" strokeDasharray="5 5" />
+                      <Legend />
+                    </AreaChart>
+                  </ResponsiveContainer>
+                </motion.div>
+
+                {/* Department Performance */}
+                <motion.div
+                  initial={{ opacity: 0, y: 20 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ delay: 0.5 }}
+                  className="bg-white dark:bg-gray-800 rounded-2xl shadow-sm p-4 sm:p-6"
+                >
+                  <div className="flex items-center justify-between mb-4">
+                    <h3 className="text-lg sm:text-xl font-bold text-gray-800 dark:text-white">Department Performance</h3>
+                    <FaChartLine className="text-gray-400" />
+                  </div>
+                  <div className="space-y-4">
+                    {departmentProgress.map((dept, idx) => (
+                      <div key={idx}>
+                        <div className="flex justify-between text-sm mb-1">
+                          <span className="font-medium text-gray-700">{dept.name}</span>
+                          <span className="text-gray-500">{dept.progress}%</span>
+                        </div>
+                        <div className="w-full bg-gray-200 rounded-full h-2">
+                          <div
+                            className="h-2 rounded-full transition-all duration-500"
+                            style={{ width: `${dept.progress}%`, backgroundColor: dept.color }}
+                          ></div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </motion.div>
+              </div>
+            </>
+          )}
 
           {/* Recent Activities Section - Full Width */}
           <motion.div

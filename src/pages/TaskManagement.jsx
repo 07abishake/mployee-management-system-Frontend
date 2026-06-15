@@ -14,6 +14,7 @@ import {
   FaClipboardList,
   FaChartLine,
   FaTimes,
+  FaChevronDown,
 } from "react-icons/fa";
 
 function Tasks() {
@@ -24,6 +25,15 @@ function Tasks() {
   const [showForm, setShowForm] = useState(false);
   const [loading, setLoading] = useState(false);
   const [editingId, setEditingId] = useState(null);
+  const [employees, setEmployees] = useState([]);
+  const [showEmployeeDropdown, setShowEmployeeDropdown] = useState(false);
+  const [employeeSearch, setEmployeeSearch] = useState("");
+  const [fetchingEmployees, setFetchingEmployees] = useState(false);
+
+  const user = JSON.parse(localStorage.getItem("user"));
+  const userInfo = user?.user || user;
+  const isAdmin = userInfo?.role === "Admin";
+  const isEmployee = userInfo?.role === "Employee";
 
   const [formData, setFormData] = useState({
     title: "",
@@ -36,17 +46,35 @@ function Tasks() {
 
   useEffect(() => {
     fetchTasks();
+    fetchEmployees();
   }, []);
 
   const fetchTasks = async () => {
     setLoading(true);
     try {
       const res = await API.get("/tasks");
-      setTasks(res.data.task);
+      console.log("Tasks response:", res.data);
+      setTasks(res.data.task || []);
     } catch (err) {
       console.log(err);
     } finally {
       setLoading(false);
+    }
+  };
+
+  const fetchEmployees = async () => {
+    setFetchingEmployees(true);
+    try {
+      const res = await API.get("/tasks/getUser");
+      console.log("Employees data from getUser:", res.data);
+      
+      const employeesData = res.data.message || res.data.data || res.data || [];
+      setEmployees(Array.isArray(employeesData) ? employeesData : []);
+    } catch (err) {
+      console.error("Error fetching employees:", err);
+      setEmployees([]);
+    } finally {
+      setFetchingEmployees(false);
     }
   };
 
@@ -57,15 +85,39 @@ function Tasks() {
     });
   };
 
+  const handleEmployeeSelect = (employee) => {
+    setFormData({
+      ...formData,
+      assignedTo: employee.name,
+    });
+    setShowEmployeeDropdown(false);
+    setEmployeeSearch("");
+  };
+
+  const filteredEmployees = employees.filter(emp => 
+    emp.name?.toLowerCase().includes(employeeSearch.toLowerCase()) ||
+    emp._id?.toLowerCase().includes(employeeSearch.toLowerCase())
+  );
+
   const handleSubmit = async (e) => {
     e.preventDefault();
 
+    if (!formData.assignedTo) {
+      alert("Please select an employee to assign the task");
+      return;
+    }
+
     try {
+      const taskData = {
+        ...formData,
+        assignedBy: userInfo?.name,
+      };
+
       if (editingId) {
-        await API.put(`/tasks/${editingId}`, formData);
+        await API.put(`/tasks/${editingId}`, taskData);
         alert("Task Updated Successfully");
       } else {
-        await API.post("/tasks", formData);
+        await API.post("/tasks", taskData);
         alert("Task Created Successfully");
       }
 
@@ -80,6 +132,7 @@ function Tasks() {
 
       setEditingId(null);
       setShowForm(false);
+      setEmployeeSearch("");
       fetchTasks();
     } catch (err) {
       console.log(err);
@@ -116,11 +169,13 @@ function Tasks() {
 
   const updateStatus = async (id, status) => {
     try {
+      // Employees can only update status, not other fields
       await API.put(`/tasks/${id}`, { status });
       fetchTasks();
       alert(`Task marked as ${status}`);
     } catch (err) {
       console.log(err);
+      alert("Failed to update status");
     }
   };
 
@@ -135,6 +190,8 @@ function Tasks() {
       status: "Pending",
     });
     setShowForm(false);
+    setShowEmployeeDropdown(false);
+    setEmployeeSearch("");
   };
 
   const getPriorityStyle = (priority) => {
@@ -149,7 +206,15 @@ function Tasks() {
     return "bg-yellow-100 text-yellow-700";
   };
 
-  const filteredTasks = tasks.filter((task) => {
+  const roleBasedTasks = isAdmin
+    ? tasks
+    : tasks.filter((task) => {
+        const assignedTo = task.assignedTo?.toLowerCase() || "";
+        const userName = (userInfo?.name || userInfo?.email || "").toLowerCase();
+        return assignedTo === userName;
+      });
+
+  const filteredTasks = roleBasedTasks.filter((task) => {
     const matchesSearch = task.title.toLowerCase().includes(search.toLowerCase());
     const matchesPriority = filterPriority === "all" || task.priority === filterPriority;
     const matchesStatus = filterStatus === "all" || task.status === filterStatus;
@@ -157,11 +222,11 @@ function Tasks() {
   });
 
   const stats = {
-    total: tasks.length,
-    completed: tasks.filter(t => t.status === "Completed").length,
-    inProgress: tasks.filter(t => t.status === "In Progress").length,
-    pending: tasks.filter(t => t.status === "Pending").length,
-    high: tasks.filter(t => t.priority === "High").length,
+    total: roleBasedTasks.length,
+    completed: roleBasedTasks.filter((t) => t.status === "Completed").length,
+    inProgress: roleBasedTasks.filter((t) => t.status === "In Progress").length,
+    pending: roleBasedTasks.filter((t) => t.status === "Pending").length,
+    high: roleBasedTasks.filter((t) => t.priority === "High").length,
   };
 
   const completionRate = stats.total > 0 ? ((stats.completed / stats.total) * 100).toFixed(1) : 0;
@@ -172,7 +237,6 @@ function Tasks() {
       <div className="flex-1 overflow-x-hidden">
         <div className="p-5 md:p-6 lg:p-8">
           <div className="max-w-7xl mx-auto">
-
             {/* Header Section */}
             <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 mb-6">
               <div>
@@ -184,24 +248,27 @@ function Tasks() {
                 </h1>
                 <p className="text-gray-500 text-sm mt-1">Create, assign and track team tasks</p>
               </div>
-              <button
-                onClick={() => {
-                  setEditingId(null);
-                  setFormData({
-                    title: "",
-                    description: "",
-                    assignedTo: "",
-                    assignedBy: "",
-                    priority: "Medium",
-                    status: "Pending",
-                  });
-                  setShowForm(!showForm);
-                }}
-                className="flex items-center justify-center gap-2 px-5 py-2.5 bg-purple-600 text-white rounded-xl hover:bg-purple-700 transition-colors shadow-sm"
-              >
-                <FaPlus className="text-sm" />
-                <span>{showForm ? "Cancel" : "Create Task"}</span>
-              </button>
+              {isAdmin && (
+                <button
+                  onClick={() => {
+                    setEditingId(null);
+                    setFormData({
+                      title: "",
+                      description: "",
+                      assignedTo: "",
+                      assignedBy: "",
+                      priority: "Medium",
+                      status: "Pending",
+                    });
+                    setShowForm(!showForm);
+                    setShowEmployeeDropdown(false);
+                  }}
+                  className="flex items-center justify-center gap-2 px-5 py-2.5 bg-purple-600 text-white rounded-xl hover:bg-purple-700 transition-colors shadow-sm"
+                >
+                  <FaPlus className="text-sm" />
+                  <span>{showForm ? "Cancel" : "Create Task"}</span>
+                </button>
+              )}
             </div>
 
             {/* Stats Cards */}
@@ -247,8 +314,8 @@ function Tasks() {
               </div>
             </div>
 
-            {/* Task Form */}
-            {showForm && (
+            {/* Task Form - Only for Admin */}
+            {isAdmin && showForm && (
               <div className="bg-white rounded-xl shadow-sm mb-6 border border-gray-100 overflow-hidden">
                 <div className="bg-gray-50 px-6 py-4 border-b border-gray-100 flex justify-between items-center">
                   <h2 className="text-lg font-semibold text-gray-800">
@@ -283,35 +350,71 @@ function Tasks() {
                         className="w-full px-4 py-2.5 border border-gray-200 rounded-xl focus:ring-2 focus:ring-purple-500 focus:border-purple-500 outline-none"
                       />
                     </div>
-                    <div>
+                    <div className="relative">
                       <label className="block text-sm font-medium text-gray-700 mb-2">Assigned To *</label>
                       <div className="relative">
-                        <FaUser className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm" />
+                        <FaUser className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm z-10" />
                         <input
                           type="text"
-                          name="assignedTo"
-                          placeholder="Employee name or ID"
-                          value={formData.assignedTo}
-                          onChange={handleChange}
-                          className="w-full pl-10 pr-4 py-2.5 border border-gray-200 rounded-xl focus:ring-2 focus:ring-purple-500 focus:border-purple-500 outline-none"
-                          required
+                          placeholder="Search employee by name..."
+                          value={employeeSearch}
+                          onChange={(e) => {
+                            setEmployeeSearch(e.target.value);
+                            setShowEmployeeDropdown(true);
+                          }}
+                          onFocus={() => setShowEmployeeDropdown(true)}
+                          className="w-full pl-10 pr-10 py-2.5 border border-gray-200 rounded-xl focus:ring-2 focus:ring-purple-500 focus:border-purple-500 outline-none"
                         />
+                        <button
+                          type="button"
+                          onClick={() => setShowEmployeeDropdown(!showEmployeeDropdown)}
+                          className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400"
+                        >
+                          <FaChevronDown className="text-sm" />
+                        </button>
                       </div>
-                    </div>
-                    <div>
-                      <label className="block text-sm font-medium text-gray-700 mb-2">Assigned By *</label>
-                      <div className="relative">
-                        <FaUserCircle className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm" />
-                        <input
-                          type="text"
-                          name="assignedBy"
-                          placeholder="Manager name"
-                          value={formData.assignedBy}
-                          onChange={handleChange}
-                          className="w-full pl-10 pr-4 py-2.5 border border-gray-200 rounded-xl focus:ring-2 focus:ring-purple-500 focus:border-purple-500 outline-none"
-                          required
-                        />
-                      </div>
+                      
+                      <input
+                        type="hidden"
+                        name="assignedTo"
+                        value={formData.assignedTo}
+                        onChange={handleChange}
+                      />
+                      
+                      {showEmployeeDropdown && (
+                        <div className="absolute z-50 w-full mt-1 bg-white border border-gray-200 rounded-xl shadow-lg max-h-60 overflow-y-auto">
+                          {fetchingEmployees ? (
+                            <div className="px-4 py-3 text-sm text-gray-500 text-center">
+                              Loading employees...
+                            </div>
+                          ) : filteredEmployees.length > 0 ? (
+                            filteredEmployees.map((employee) => (
+                              <button
+                                key={employee._id}
+                                type="button"
+                                onClick={() => handleEmployeeSelect(employee)}
+                                className="w-full px-4 py-2 text-left hover:bg-purple-50 transition-colors flex items-center gap-2 border-b border-gray-100 last:border-0"
+                              >
+                                <FaUserCircle className="text-gray-400" />
+                                <div>
+                                  <p className="text-sm font-medium text-gray-800">{employee.name}</p>
+                                </div>
+                              </button>
+                            ))
+                          ) : (
+                            <div className="px-4 py-3 text-sm text-gray-500 text-center">
+                              No employees found
+                            </div>
+                          )}
+                        </div>
+                      )}
+                      
+                      {formData.assignedTo && (
+                        <div className="mt-2 text-sm text-green-600 flex items-center gap-1">
+                          <FaCheckCircle className="text-xs" />
+                          Selected: {formData.assignedTo}
+                        </div>
+                      )}
                     </div>
                     <div>
                       <label className="block text-sm font-medium text-gray-700 mb-2">Priority *</label>
@@ -355,7 +458,7 @@ function Tasks() {
             {/* Search and Filters */}
             <div className="flex flex-col sm:flex-row gap-3 mb-5">
               <div className="relative flex-1">
-            
+                <FaSearch className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm" />
                 <input
                   type="text"
                   placeholder="Search by task title..."
@@ -365,7 +468,7 @@ function Tasks() {
                 />
               </div>
               <div className="relative sm:w-48">
-           
+                <FaFilter className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm" />
                 <select
                   value={filterPriority}
                   onChange={(e) => setFilterPriority(e.target.value)}
@@ -378,7 +481,7 @@ function Tasks() {
                 </select>
               </div>
               <div className="relative sm:w-48">
-               
+                <FaFilter className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm" />
                 <select
                   value={filterStatus}
                   onChange={(e) => setFilterStatus(e.target.value)}
@@ -441,33 +544,45 @@ function Tasks() {
                             </span>
                           </td>
                           <td className="px-5 py-4">
-                            <span className={`inline-block px-3 py-1 text-xs font-medium rounded-full ${getStatusStyle(task.status)}`}>
-                              {task.status}
-                            </span>
+                            <select
+                              value={task.status}
+                              onChange={(e) => updateStatus(task._id, e.target.value)}
+                              className={`px-3 py-1 text-xs font-medium rounded-full border-0 focus:ring-2 focus:ring-purple-500 ${getStatusStyle(task.status)}`}
+                            >
+                              <option value="Pending">Pending</option>
+                              <option value="In Progress">In Progress</option>
+                              <option value="Completed">Completed</option>
+                            </select>
                           </td>
                           <td className="px-5 py-4 text-center">
                             <div className="flex items-center justify-center gap-2">
-                              <button
-                                onClick={() => handleEdit(task)}
-                                className="p-2 rounded-lg bg-blue-50 text-blue-600 hover:bg-blue-100 transition-colors"
-                                title="Edit"
-                              >
-                                <FaEdit className="text-sm" />
-                              </button>
-                              <button
-                                onClick={() => updateStatus(task._id, "Completed")}
-                                className="p-2 rounded-lg bg-green-50 text-green-600 hover:bg-green-100 transition-colors"
-                                title="Mark Complete"
-                              >
-                                <FaCheckCircle className="text-sm" />
-                              </button>
-                              <button
-                                onClick={() => handleDelete(task._id)}
-                                className="p-2 rounded-lg bg-red-50 text-red-600 hover:bg-red-100 transition-colors"
-                                title="Delete"
-                              >
-                                <FaTrash className="text-sm" />
-                              </button>
+                              {isAdmin && (
+                                <>
+                                  <button
+                                    onClick={() => handleEdit(task)}
+                                    className="p-2 rounded-lg bg-blue-50 text-blue-600 hover:bg-blue-100 transition-colors"
+                                    title="Edit"
+                                  >
+                                    <FaEdit className="text-sm" />
+                                  </button>
+                                  <button
+                                    onClick={() => handleDelete(task._id)}
+                                    className="p-2 rounded-lg bg-red-50 text-red-600 hover:bg-red-100 transition-colors"
+                                    title="Delete"
+                                  >
+                                    <FaTrash className="text-sm" />
+                                  </button>
+                                </>
+                              )}
+                              {!isAdmin && task.status !== "Completed" && (
+                                <button
+                                  onClick={() => updateStatus(task._id, "Completed")}
+                                  className="p-2 rounded-lg bg-green-50 text-green-600 hover:bg-green-100 transition-colors"
+                                  title="Mark Complete"
+                                >
+                                  <FaCheckCircle className="text-sm" />
+                                </button>
+                              )}
                             </div>
                           </td>
                         </tr>

@@ -7,8 +7,6 @@ import Attendance from "./pages/Attendance";
 import Leaves from "./pages/Leaves";
 import Tasks from "./pages/TaskManagement";
 import EmployeeProfile from "./pages/EmployeeProfile";
-import Reports from "./pages/Reports";
-import Settings from "./pages/Settings";
 import Dashboard from "./pages/AdminDashboard";
 
 import ProtectedRoute from "./pages/ProtectedRoute";
@@ -17,33 +15,31 @@ function App() {
   return (
     <BrowserRouter>
       <Routes>
+
         {/* Public Routes */}
         <Route path="/" element={<Login />} />
         <Route path="/login" element={<Login />} />
         <Route path="/signup" element={<SignUp />} />
 
-          {/* Dashboard */}
+        {/* Dashboard */}
         <Route
           path="/dashboard"
           element={
             <ProtectedRoute
-              allowedRoles={[
-                "Admin",
-                "HR",
-                "Manager",
-                "Employee",
-              ]}
+              allowedRoles={["Admin", "Employee"]}
             >
               <Dashboard />
             </ProtectedRoute>
           }
         />
 
-        {/* Employee Management */}
+        {/* Employees - Admin Only */}
         <Route
           path="/employees"
           element={
-            <ProtectedRoute allowedRoles={["Admin", "HR"]}>
+            <ProtectedRoute
+              allowedRoles={["Admin"]}
+            >
               <Employees />
             </ProtectedRoute>
           }
@@ -54,46 +50,53 @@ function App() {
           path="/attendance"
           element={
             <ProtectedRoute
-              allowedRoles={["Admin", "HR", "Manager"]}
+              allowedRoles={[
+                "Admin",
+                "Employee",
+              ]}
             >
               <Attendance />
             </ProtectedRoute>
           }
         />
 
-        {/* Leave Management */}
+        {/* Leave */}
         <Route
           path="/leave"
           element={
             <ProtectedRoute
-              allowedRoles={["Admin", "HR", "Employee"]}
+              allowedRoles={[
+                "Admin",
+                "Employee",
+              ]}
             >
               <Leaves />
             </ProtectedRoute>
           }
         />
 
-        {/* Task Management */}
+        {/* Tasks */}
         <Route
           path="/tasks"
           element={
             <ProtectedRoute
-              allowedRoles={["Admin", "Manager"]}
+              allowedRoles={[
+                "Admin",
+                "Employee",
+              ]}
             >
               <Tasks />
             </ProtectedRoute>
           }
         />
 
-        {/* Employee Profile */}
+        {/* Profile */}
         <Route
           path="/profile"
           element={
             <ProtectedRoute
               allowedRoles={[
                 "Admin",
-                "HR",
-                "Manager",
                 "Employee",
               ]}
             >
@@ -102,38 +105,6 @@ function App() {
           }
         />
 
-        {/* Reports */}
-        <Route
-          path="/reports"
-          element={
-            <ProtectedRoute
-              allowedRoles={[
-                "Admin",
-                "HR",
-                "Manager",
-              ]}
-            >
-              <Reports />
-            </ProtectedRoute>
-          }
-        />
-
-        {/* Settings */}
-        <Route
-          path="/settings"
-          element={
-            <ProtectedRoute
-              allowedRoles={[
-                "Admin",
-                "HR",
-                "Manager",
-                "Employee",
-              ]}
-            >
-              <Settings />
-            </ProtectedRoute>
-          }
-        />
       </Routes>
     </BrowserRouter>
   );
